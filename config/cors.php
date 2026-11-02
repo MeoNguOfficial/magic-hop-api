@@ -19,9 +19,16 @@ return [
 
     'allowed_methods' => ['*'],
 
-    'allowed_origins' => ['http://127.0.0.1:9091', 'https://magic-hop-api-1.onrender.com', 'https://magic-hop.vercel.app'],
+    'allowed_origins' => [
+        'https://magic-hop-api-1.onrender.com',
+        'https://magic-hop.vercel.app',
+    ],
 
-    'allowed_origins_patterns' => [],
+    'allowed_origins_patterns' => [
+        '#^http://127\.0\.0\.1(:\d+)?$#',  // Chấp nhận mọi port cục bộ từ PC App
+        '#^http://localhost(:\d+)?$#',
+        '#^https://localhost$#',          // Chấp nhận Capacitor Android App
+    ],
 
     'allowed_headers' => ['*'],
 

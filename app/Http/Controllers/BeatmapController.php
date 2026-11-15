@@ -33,20 +33,15 @@ class BeatmapController extends Controller
     }
 
     /**
-     * Lấy danh sách Beatmaps (Phân luồng Public / Admin) bằng cơ chế Cursor Lazy Loading.
-     * Cơ chế này hỗ trợ cực tốt cho việc tối ưu hóa bộ nhớ client (unload/virtual scroll)
-     * và tăng tốc độ truy vấn ở phía Database khi dữ liệu lớn.
-     */
-    /**
-     * Lấy danh sách Beatmaps (Phân luồng Public / Admin) bằng cơ chế Cursor Lazy Loading.
-     * Hỗ trợ tìm kiếm theo tên bài hát (name) hoặc tác giả (artist).
+     * Lấy danh sách Beatmaps (Phân luồng Public / Admin) bằng cơ chế Cursor Lazy Loading (Infinite Scroll).
+     * Hỗ trợ tìm kiếm theo tên bài hát (name), tác giả (artist) và các bộ lọc chi tiết.
      */
     public function index(Request $request)
     {
+        $limit = 10;
         $query = Beatmap::query()->orderBy('id', 'desc');
-        $perPage = 10; // Mặc định cho người chơi (Public)
 
-        // --- Bắt đầu bổ sung: Tìm kiếm theo từ khóa chung ---
+        // Tìm kiếm theo từ khóa chung
         if ($request->filled('search')) {
             $keyword = '%' . $request->query('search') . '%';
             $query->where(function ($q) use ($keyword) {
@@ -54,18 +49,14 @@ class BeatmapController extends Controller
                     ->orWhere('artist', 'like', $keyword);
             });
         }
-        // --- Kết thúc bổ sung ---
 
-        // ==========================================
-        // BỔ SUNG CÁC BỘ LỌC CHI TIẾT (FILTER)
-        // ==========================================
-
+        // Các bộ lọc chi tiết (Filter)
         // 1. Lọc theo Thể loại (Genre) - Khớp chính xác
         if ($request->filled('genre')) {
             $query->where('genre', $request->query('genre'));
         }
 
-        // 2. Lọc theo Ca sĩ / Nghệ sĩ (Artist) - Khớp tương đối (hoặc chính xác tùy bạn chọn)
+        // 2. Lọc theo Ca sĩ / Nghệ sĩ (Artist) - Khớp tương đối
         if ($request->filled('artist')) {
             $query->where('artist', 'like', '%' . $request->query('artist') . '%');
         }
@@ -74,8 +65,6 @@ class BeatmapController extends Controller
         if ($request->filled('copyright_status')) {
             $query->where('copyright_status', $request->query('copyright_status'));
         }
-
-        // ==========================================
 
         // Nếu KHÔNG PHẢI admin (Luồng Public dành cho người chơi)
         if ($request->query('mode') !== 'admin') {
@@ -90,43 +79,36 @@ class BeatmapController extends Controller
                     // Chỉ lấy nếu trống ngày ẩn HOẶC chưa tới ngày ẩn
                     $q->whereNull('day_hide')->orWhere('day_hide', '>=', $now);
                 });
-        } else {
-            $perPage = 20; // Nếu là admin, đổi số lượng item hiển thị mỗi trang
         }
 
-        // --- Bắt đầu áp dụng Cursor Lazy Loading ---
-        // Lấy con trỏ (ID của phần tử cuối cùng ở trang trước) gửi từ Client lên
+        // Manual Cursor Pagination (tận dụng Primary Key Index với WHERE id < cursor)
         $cursor = $request->query('cursor');
+        $hasCursor = $cursor && is_numeric($cursor);
 
-        if ($cursor && is_numeric($cursor)) {
-            // Vì danh sách sắp xếp theo ID giảm dần (id desc),
-            // các phần tử tiếp theo sẽ có ID nhỏ hơn cursor hiện tại.
-            $query->where('id', '<', $cursor);
+        if ($hasCursor) {
+            $query->where('id', '<', (int) $cursor);
         }
 
-        // Lấy dư ra 1 bản ghi so với $perPage để kiểm tra xem còn dữ liệu tiếp theo hay không (has_more)
-        $beatmaps = $query->limit($perPage + 1)->get();
+        // Lấy dư 1 bản ghi để xác định has_more mà không cần query COUNT(*)
+        $beatmaps = $query->limit($limit + 1)->get();
 
-        $hasMore = $beatmaps->count() > $perPage;
+        $hasMore = $beatmaps->count() > $limit;
 
         if ($hasMore) {
-            // Loại bỏ bản ghi thừa thứ $perPage + 1 dùng để check "has_more" ra khỏi tập dữ liệu thực tế
             $beatmaps->pop();
         }
 
-        // Lấy ID của phần tử cuối cùng trong trang hiện tại để làm con trỏ (cursor) tiếp theo
         $nextCursor = $beatmaps->last()?->id;
 
-        // Trả về dữ liệu kết hợp với Meta Cursor và danh sách bộ lọc gợi ý
-        // filter_options đồng bộ với GET /api/beatmaps/filters (getFilterOptions)
+        // Chỉ query filter_options ở lần tải đầu tiên (không có cursor) để tối ưu DB và payload
         return BeatmapResource::collection($beatmaps)->additional([
             'meta' => [
                 'next_cursor' => $hasMore ? $nextCursor : null,
                 'has_more'    => $hasMore,
-                'per_page'    => $perPage,
+                'per_page'    => $limit,
                 'count'       => $beatmaps->count(),
             ],
-            'filter_options' => $this->getFilterData(),
+            'filter_options' => $hasCursor ? null : $this->getFilterData(),
         ]);
     }
 

@@ -1,0 +1,13 @@
+name = "magic-hop-api-proxy"
+main = "src/index.js"
+compatibility_date = "2026-12-27"
+
+[vars]
+UPSTREAM_ORIGIN = "https://magic-hop-api-1.onrender.com"
+
+[observability]
+enabled = true
+
+[observability.traces]
+enabled = true
+

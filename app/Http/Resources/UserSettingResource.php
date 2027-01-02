@@ -34,6 +34,10 @@ class UserSettingResource extends JsonResource
                 'round_volume'            => (float) $this->round_volume,
                 'sfx_volume'              => (float) $this->sfx_volume,
                 'ui_volume'               => (float) $this->ui_volume,
+                'is_master_muted'         => (bool) $this->is_master_muted,
+                'is_break_block_muted'    => (bool) $this->is_break_block_muted,
+                'master_volume'           => (float) $this->master_volume,
+                'break_block_volume'      => (float) $this->break_block_volume,
             ],
 
             'graphics' => [
@@ -50,6 +54,20 @@ class UserSettingResource extends JsonResource
                 'graphics_quality'        => $this->graphics_quality,
                 'spawn_animation_mode'    => $this->spawn_animation_mode,
                 'tile_detail_scale'       => (int) $this->tile_detail_scale,
+                'performance_mode_enabled' => (bool) $this->performance_mode_enabled,
+                'smooth_fix_enabled'      => (bool) $this->smooth_fix_enabled,
+                'prefer_discrete_gpu'     => (bool) $this->prefer_discrete_gpu,
+                'antialiasing_mode'       => $this->antialiasing_mode,
+                'tile_bounce_enabled'     => (bool) $this->tile_bounce_enabled,
+                'dynamic_bounce_speed_enabled' => (bool) $this->dynamic_bounce_speed_enabled,
+                'block_shatter_enabled'   => (bool) $this->block_shatter_enabled,
+                'ball_glow_enabled'       => (bool) $this->ball_glow_enabled,
+                'advanced_boundaries_enabled' => (bool) $this->advanced_boundaries_enabled,
+                'show_hitbox_enabled'     => (bool) $this->show_hitbox_enabled,
+                'fps_display_mode'        => $this->fps_display_mode,
+                'fps_sync_mode'           => $this->fps_sync_mode,
+                'max_fps'                 => (int) $this->max_fps,
+                'detected_refresh_rate'   => (int) $this->detected_refresh_rate,
             ],
 
             'gameplay' => [
@@ -61,11 +79,28 @@ class UserSettingResource extends JsonResource
                 'raw_input_enabled'       => (bool) $this->raw_input_enabled,
                 'relax_mode_enabled'      => (bool) $this->relax_mode_enabled,
                 'sensitivity'             => (float) $this->sensitivity,
+                'pointer_lock_control_enabled' => (bool) $this->pointer_lock_control_enabled,
+                'easy_mode_enabled'       => (bool) $this->easy_mode_enabled,
+                'hard_mode_enabled'       => (bool) $this->hard_mode_enabled,
+                'asian_mode_enabled'      => (bool) $this->asian_mode_enabled,
+                'last_chance_enabled'     => (bool) $this->last_chance_enabled,
+                'fake_blocks_enabled'     => (bool) $this->fake_blocks_enabled,
+                'haptic_feedback_enabled' => (bool) $this->haptic_feedback_enabled,
             ],
 
             'misc' => [
                 'selected_language'       => $this->selected_language,
                 'selected_song_index'     => (int) $this->selected_song_index,
+                'auto_fullscreen_enabled' => (bool) $this->auto_fullscreen_enabled,
+                'sw_auto_update_enabled'  => (bool) $this->sw_auto_update_enabled,
+                'settings_font_size'      => $this->settings_font_size,
+                'scrollbar_mode'          => $this->scrollbar_mode,
+                'selected_background'     => $this->selected_background,
+                'selected_ball_color'     => $this->selected_ball_color,
+                'selected_ball_pattern'   => $this->selected_ball_pattern,
+                'selected_environment'    => $this->selected_environment,
+                'selected_pulse_style'    => $this->selected_pulse_style,
+                'selected_boundary_particle_style' => $this->selected_boundary_particle_style,
             ]
         ];
     }

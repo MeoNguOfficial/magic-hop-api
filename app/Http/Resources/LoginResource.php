@@ -28,6 +28,8 @@ class LoginResource extends JsonResource
                 'email'      => $this->email,
                 'is_admin'   => (bool) $this->is_admin,
                 'is_banned'  => (bool) $this->is_banned,
+                'banned_until'  => $this->banned_until?->toIso8601String(),
+                'banned_reason' => $this->banned_reason,
                 'is_actived' => (bool) $this->is_actived,
             ]
         ];

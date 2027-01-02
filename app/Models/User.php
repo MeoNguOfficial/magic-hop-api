@@ -43,10 +43,17 @@ class User extends Authenticatable
     protected $hidden = [
         'password',
         'remember_token',
+        'identity_type',
+        'identity_number',
+        'identity_hash',
+        'identity_pepper_version',
     ];
 
     protected $casts = [
         'password'       => 'hashed',
+        'identity_number' => 'encrypted',
+        'birthday'       => 'date',
+        'age_verified_at' => 'datetime',
         'is_admin'       => 'boolean',
         'is_actived'     => 'boolean',
         'is_locked'      => 'boolean',
@@ -58,6 +65,14 @@ class User extends Authenticatable
         'banned_until'   => 'datetime',
         'banned_reason'  => 'string',
     ];
+
+    /**
+     * Ban chỉ cấm xếp hạng; banned_until rỗng nghĩa là vĩnh viễn.
+     */
+    public function isRankingBanned(): bool
+    {
+        return $this->is_banned && (!$this->banned_until || $this->banned_until->isFuture());
+    }
 
     /**
      * Mối quan hệ 1-1 tới bảng thiết lập game
@@ -73,5 +88,15 @@ class User extends Authenticatable
     public function scores(): HasMany
     {
         return $this->hasMany(UserScore::class, 'user_id', 'id');
+    }
+
+    public function shooterScores(): HasMany
+    {
+        return $this->hasMany(UserScoreShooter::class, 'user_id', 'id');
+    }
+
+    public function pianoScores(): HasMany
+    {
+        return $this->hasMany(UserScorePiano::class, 'user_id', 'id');
     }
 }

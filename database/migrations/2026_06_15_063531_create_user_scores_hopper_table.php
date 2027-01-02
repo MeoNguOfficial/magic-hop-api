@@ -11,7 +11,7 @@ return new class extends Migration
      */
     public function up(): void
     {
-        Schema::create('user_scores', function (Blueprint $table) {
+        Schema::create('user_scores_hopper', function (Blueprint $table) {
             $table->id();
 
             // 1. Khóa ngoại liên kết với bảng users (Dùng foreignUlid vì bảng users dùng ULID)
@@ -24,8 +24,9 @@ return new class extends Migration
                 ->constrained('beatmaps')
                 ->onDelete('cascade'); // Nếu xóa bài nhạc, dữ liệu bảng xếp hạng của bài đó tự động xóa theo
 
-            $table->integer('score'); // Điểm số đạt được ván đó
-            // $table->integer('hard_mode_score'); // Điểm số đạt được khi chơi chế độ khó
+            $table->bigInteger('score');
+            $table->boolean('is_normal_mode_passed')->default(false);
+            $table->unique(['user_id', 'beatmap_id']);
             $table->timestamps();
         });
     }
@@ -35,6 +36,6 @@ return new class extends Migration
      */
     public function down(): void
     {
-        Schema::dropIfExists('user_scores');
+        Schema::dropIfExists('user_scores_hopper');
     }
 };

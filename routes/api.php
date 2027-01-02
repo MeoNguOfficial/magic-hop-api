@@ -7,7 +7,10 @@ use App\Http\Controllers\BeatmapController;
 use App\Http\Controllers\UserScoreController;
 use App\Http\Controllers\AdminController;
 use App\Http\Controllers\ChatController;
+use App\Http\Controllers\ScoreFactorController;
+use App\Http\Controllers\IdentityController;
 use Illuminate\Support\Facades\Route;
+use Illuminate\Support\Facades\DB;
 
 /*
 |--------------------------------------------------------------------------
@@ -20,7 +23,7 @@ use Illuminate\Support\Facades\Route;
 // --- Kiểm tra trạng thái máy chủ & Database (Health check) ---
 Route::get('/health', function () {
     try {
-        \Illuminate\Support\Facades\DB::connection()->getPdo();
+        DB::connection()->getPdo();
         return response()->json([
             'status'          => 'healthy',
             'database_status' => 'online',
@@ -71,6 +74,7 @@ Route::middleware('auth:sanctum')->group(function () {
     Route::get('/users', [UserController::class, 'index']);
     Route::get('/users/{id}', [UserController::class, 'show']);
     Route::post('/change-password', [AuthController::class, 'changePassword']);
+    Route::put('/me/identity', [IdentityController::class, 'update'])->middleware('throttle:6,1');
 
     Route::put('/users/{id}', [UserController::class, 'update']);
     Route::delete('/users/{id}', [UserController::class, 'destroy']);
@@ -116,10 +120,10 @@ Route::middleware('auth:sanctum')->group(function () {
     Route::prefix('chat')->group(function () {
         // Tạo phòng chat / gửi yêu cầu hỗ trợ mới (Tự sinh tin nhắn Chào mừng của Bot)
         Route::post('/rooms', [ChatController::class, 'createRoom']);
-        
+
         // Gửi tin nhắn mới vào phòng chat hỗ trợ (Hỗ trợ text và file đính kèm gửi lên ImgBB)
         Route::post('/rooms/{roomId}/messages', [ChatController::class, 'sendMessage']);
-        
+
         // Xem lịch sử tin nhắn chi tiết của một phòng chat cụ thể (Đồng thời đánh dấu "đã đọc" tin nhắn của đối phương)
         Route::get('/rooms/{roomId}', [ChatController::class, 'showRoom']);
 
@@ -139,6 +143,10 @@ Route::middleware('auth:sanctum')->group(function () {
     | - Bảo vệ chặt chẽ các tài nguyên quản lý.
     */
     Route::prefix('admin')->middleware('admin')->group(function () {
+
+        Route::get('/score-factors', [ScoreFactorController::class, 'index']);
+        Route::put('/score-factors/{id}', [ScoreFactorController::class, 'update']);
+        Route::get('/score-factors/{id}/history', [ScoreFactorController::class, 'history']);
 
         // --- Quản lý Màn chơi / Bản đồ nốt nhạc (Beatmap Management) ---
         Route::prefix('beatmaps')->group(function () {

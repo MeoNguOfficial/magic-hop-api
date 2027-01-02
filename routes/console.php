@@ -3,6 +3,7 @@
 use App\Models\User;
 use App\Models\Beatmap;
 use App\Models\UserScore;
+use App\Services\IdentityService;
 use Illuminate\Foundation\Inspiring;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\DB;
@@ -24,7 +25,7 @@ Artisan::command('inspire', function () {
 
 
 /**
- * 2. Lệnh CLI: Khóa tài khoản (Ban) người chơi có thời hạn hoặc vĩnh viễn
+ * 2. Lệnh CLI: Cấm xếp hạng (Ban) người chơi có thời hạn hoặc vĩnh viễn
  * Cú pháp chạy: php artisan user:ban {identity?} {duration?} {reason?*}
  * Hỗ trợ: p (vĩnh viễn), 1d (ngày), 2h (giờ), 30m (phút), 2w (tuần), 1mo (tháng)
  */
@@ -116,30 +117,27 @@ Artisan::command('user:ban {identity?} {duration?} {reason?*}', function () {
         }
     }
 
-    // 5. Cập nhật Database & đá tài khoản ra khỏi hệ thống ngay lập tức
+    // 5. Cập nhật Database (chỉ cấm xếp hạng, người chơi vẫn đăng nhập và chơi được)
     $user->update([
         'is_banned'     => true,
         'banned_until'  => $bannedUntil,
         'banned_reason' => $reason,
     ]);
 
-    // Thu hồi (Revoke) tất cả Sanctum Tokens để đá người chơi này văng ngay lập tức khỏi game
-    $user->tokens()->delete();
-
     // Ghi log hệ thống
-    Log::warning("User Ban Log: Tài khoản '{$user->username}' (ID: {$user->id}) đã bị khóa bởi CLI. Thời hạn: {$durationText}. Lý do: {$reason}");
+    Log::warning("User Ban Log: Tài khoản '{$user->username}' (ID: {$user->id}) đã bị cấm xếp hạng bởi CLI. Thời hạn: {$durationText}. Lý do: {$reason}");
 
     // 6. In kết quả đẹp mắt ra terminal
     $this->line("");
     $this->line("<fg=red;options=bold>==================================================</>");
-    $this->line("<fg=red;options=bold>🔒 THIẾT LẬP LỆNH KHÓA TÀI KHOẢN (BAN USER) THÀNH CÔNG!</>");
+    $this->line("<fg=red;options=bold>🚫 ĐÃ CẤM XẾP HẠNG (BAN USER) THÀNH CÔNG!</>");
     $this->line(" - Người chơi:     <fg=cyan;options=bold>{$user->username}</> (Email: <fg=gray>{$user->email}</> | ID: <fg=gray>{$user->id}</>)");
-    $this->line(" - Trạng thái:     <fg=red;options=bold>ĐÃ KHÓA (BANNED)</>");
+    $this->line(" - Trạng thái:     <fg=red;options=bold>CẤM XẾP HẠNG (BANNED)</>");
     $this->line(" - Lý do:          <fg=yellow>{$reason}</>");
     $this->line(" - Thời hạn:       <fg=cyan>{$durationText}</>");
-    $this->line(" - Tokens:         <fg=red>Đã thu hồi toàn bộ token đăng nhập hiện tại</>");
+    $this->line(" - Ảnh hưởng:      <fg=gray>Không lưu điểm mới, ẩn khỏi bảng xếp hạng; vẫn đăng nhập và chơi được</>");
     $this->line("<fg=red;options=bold>==================================================</>");
-})->purpose('Khóa tài khoản (Ban) người chơi tạm thời hoặc vĩnh viễn kèm lý do phạt');
+})->purpose('Cấm xếp hạng (Ban) người chơi tạm thời hoặc vĩnh viễn kèm lý do phạt');
 
 
 /**
@@ -272,14 +270,20 @@ Artisan::command('user:unadmin {identity?}', function () {
 
 /**
  * 6. Lệnh CLI: Reset / Xóa sạch bảng xếp hạng (Leaderboard) của một bài nhạc cụ thể
- * Cú pháp chạy: php artisan leaderboard:reset {beatmap_id?}
+ * Cú pháp chạy: php artisan leaderboard:reset {beatmap_id?} {game_mode?}
  */
-Artisan::command('leaderboard:reset {beatmap_id?}', function () {
+Artisan::command('leaderboard:reset {beatmap_id?} {game_mode?}', function () {
     $beatmapId = $this->argument('beatmap_id');
+    $gameMode = $this->argument('game_mode') ?? 'hopper';
+
+    if (!in_array($gameMode, ['hopper', 'shooter', 'piano'], true)) {
+        $this->error('Game mode phải là hopper, shooter hoặc piano.');
+        return;
+    }
 
     if (!$beatmapId) {
         $this->error("❌ LỖI CÚ PHÁP: Vui lòng nhập ID bản đồ nhạc (Beatmap ID) cần dọn dẹp!");
-        $this->line("  Cú pháp chuẩn: <fg=cyan>php artisan leaderboard:reset {beatmap_id}</>");
+        $this->line("  Cú pháp chuẩn: <fg=cyan>php artisan leaderboard:reset {beatmap_id} {game_mode?}</>");
         $this->line("  Ví dụ: <fg=gray>php artisan leaderboard:reset 105</>");
         return;
     }
@@ -292,13 +296,14 @@ Artisan::command('leaderboard:reset {beatmap_id?}', function () {
     }
 
     // Tiến hành xóa toàn bộ điểm số kỷ lục của beatmap này trong database
-    $deletedCount = UserScore::where('beatmap_id', $beatmapId)->delete();
+    $deletedCount = UserScore::forGameMode($gameMode)->newQuery()->where('beatmap_id', $beatmapId)->delete();
 
     $this->line("");
     $this->line("<fg=green;options=bold>==================================================</>");
     $this->line("<fg=green;options=bold>🧹 THÀNH CÔNG: ĐÃ DỌN SẠCH BẢNG XẾP HẠNG (LEADERBOARD)!</>");
     $this->line(" - Bài nhạc được reset: <fg=cyan;options=bold>{$beatmap->name}</>");
     $this->line(" - ID Bài nhạc:         <fg=gray>{$beatmap->id}</>");
+    $this->line(" - Game mode:           <fg=gray>{$gameMode}</>");
     $this->line(" - Số điểm đã xóa bỏ:   <fg=red;options=bold>{$deletedCount} bản ghi kỷ lục</>");
     $this->line(" - Trạng thái:          <fg=green>Bảng xếp hạng đã trở về trống rỗng (0 điểm)</>");
     $this->line("<fg=green;options=bold>==================================================</>");
@@ -310,6 +315,16 @@ Artisan::command('leaderboard:reset {beatmap_id?}', function () {
 | Task Scheduling (Tác vụ chạy ngầm tự động)
 |--------------------------------------------------------------------------
 */
+
+Artisan::command('identity:rotate-pepper', function (IdentityService $identities) {
+    $count = $identities->rotateBatch();
+    $this->info("Updated {$count} identity hashes.");
+})->purpose('Cập nhật dần hash định danh sang phiên bản pepper hiện tại');
+
+Schedule::command('identity:rotate-pepper')
+    ->everyMinute()
+    ->when(fn () => filled(config('identity.current_key')))
+    ->withoutOverlapping();
 
 // Tác vụ tự động: Quét hệ thống lúc 00:00 mỗi ngày để tắt các bài nhạc đã quá ngày ẩn (day_hide)
 Schedule::call(function () {

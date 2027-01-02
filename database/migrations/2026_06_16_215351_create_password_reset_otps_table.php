@@ -13,7 +13,7 @@ return new class extends Migration
     {
         Schema::create('password_reset_otps', function (Blueprint $table) {
             $table->id();
-            $table->string('identifier')->index(); // Lưu email hoặc số điện thoại
+            $table->string('identifier', 64)->index(); // HMAC của email hoặc số điện thoại
             $table->string('otp');
             $table->timestamp('expires_at');
             $table->timestamps();

@@ -8,7 +8,7 @@ return [
     */
     'auth' => [
         'failed'   => 'Invalid username or password.',
-        'banned'   => 'Your account has been banned from the system.',
+        'banned'   => 'Your account is banned from ranking; scores are not saved to the leaderboard.',
         'inactive' => 'Your account is not activated yet.',
         'success'  => 'Login successful!',
         'logout'   => 'Logged out successfully, access token revoked.',

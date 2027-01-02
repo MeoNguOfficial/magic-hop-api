@@ -137,6 +137,10 @@ class BeatmapController extends Controller
             'name'         => 'required|string|max:255',
             'url'          => 'required|url',
             'beats'        => 'required|array',
+            'is_beatmap_can_use_with_piano' => 'sometimes|boolean',
+            'beats_for_piano' => 'nullable|array',
+            'is_beatmap_can_use_with_shooter' => 'sometimes|boolean',
+            'beats_for_shooter' => 'nullable|array',
             'artist'       => 'sometimes|string|max:255',
             'speed'        => 'nullable|integer',
             'genre'        => 'nullable|string|max:100',
@@ -161,7 +165,7 @@ class BeatmapController extends Controller
             $data['speed'] = 18; // Tốc độ mặc định của game
         }
 
-        $beatmap = Beatmap::create($data);
+        $beatmap = Beatmap::create($data)->refresh();
 
         return (new BeatmapResource($beatmap))
             ->additional(['message' => __('api.beatmap.created')])
@@ -188,6 +192,10 @@ class BeatmapController extends Controller
             'day_hide'         => 'nullable|date',
             'is_available'     => 'sometimes|boolean',
             'beats'            => 'required|array',
+            'is_beatmap_can_use_with_piano' => 'sometimes|boolean',
+            'beats_for_piano' => 'nullable|array',
+            'is_beatmap_can_use_with_shooter' => 'sometimes|boolean',
+            'beats_for_shooter' => 'nullable|array',
         ], [
             'name.required'  => __('api.validation.name_required'),
             'url.required'   => __('api.validation.url_required'),
@@ -213,7 +221,11 @@ class BeatmapController extends Controller
             'url',
             'warning_alert',
             'is_available',
-            'beats'
+            'beats',
+            'is_beatmap_can_use_with_piano',
+            'beats_for_piano',
+            'is_beatmap_can_use_with_shooter',
+            'beats_for_shooter',
         ]);
 
         $data['day_show'] = $request->filled('day_show') ? date('Y-m-d', strtotime($request->day_show)) : null;
@@ -223,7 +235,7 @@ class BeatmapController extends Controller
             $data['speed'] = 15;
         }
 
-        $beatmap = Beatmap::create($data);
+        $beatmap = Beatmap::create($data)->refresh();
 
         return (new BeatmapResource($beatmap))
             ->additional(['message' => __('api.beatmap.import_success')])
@@ -248,6 +260,10 @@ class BeatmapController extends Controller
             'name'         => 'sometimes|required|string|max:255',
             'url'          => 'sometimes|required|url',
             'beats'        => 'sometimes|required|array',
+            'is_beatmap_can_use_with_piano' => 'sometimes|boolean',
+            'beats_for_piano' => 'nullable|array',
+            'is_beatmap_can_use_with_shooter' => 'sometimes|boolean',
+            'beats_for_shooter' => 'nullable|array',
             'artist'       => 'sometimes|string|max:255',
             'speed'        => 'nullable|integer',
             'genre'        => 'nullable|string|max:100',

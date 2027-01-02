@@ -10,32 +10,40 @@ class UserScore extends Model
 {
     use HasFactory;
 
-    protected $table = 'user_scores';
+    protected $table = 'user_scores_hopper';
 
     protected $fillable = [
         'user_id',
         'beatmap_id',
-        'easy_mode_score',
-        'is_easy_mode_passed',
         'score',
         'is_normal_mode_passed',
-        'hard_mode_score',
-        'is_hard_mode_passed',
-        'asian_mode_score',
-        'is_asian_mode_passed'
     ];
 
     protected $casts = [
         'beatmap_id'            => 'integer',
-        'easy_mode_score'       => 'integer',
-        'is_easy_mode_passed'   => 'boolean',
         'score'                 => 'integer',
         'is_normal_mode_passed' => 'boolean',
-        'hard_mode_score'       => 'integer',
-        'is_hard_mode_passed'   => 'boolean',
-        'asian_mode_score'      => 'integer',
-        'is_asian_mode_passed'  => 'boolean',
     ];
+
+    public static function forGameMode(string $gameMode): self
+    {
+        return match ($gameMode) {
+            'hopper' => new self(),
+            'shooter' => new UserScoreShooter(),
+            'piano' => new UserScorePiano(),
+            default => throw new \InvalidArgumentException("Unsupported game mode: {$gameMode}"),
+        };
+    }
+
+    public function gameMode(): string
+    {
+        return match ($this->getTable()) {
+            'user_scores_hopper' => 'hopper',
+            'user_scores_shooter' => 'shooter',
+            'user_scores_piano' => 'piano',
+            default => throw new \LogicException('Unsupported score table.'),
+        };
+    }
 
     /**
      * Liên kết ngược tới bảng Users (Khóa ngoại user_id dạng string ULID)

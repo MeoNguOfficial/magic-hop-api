@@ -195,7 +195,7 @@ class AuthSecurityTest extends TestCase
         $this->assertDatabaseHas('users', ['id' => $user->id, 'is_banned' => false]);
     }
 
-    public function test_login_returns_403_if_still_actively_banned(): void
+    public function test_actively_banned_user_can_still_login(): void
     {
         $user = User::create([
             'id' => (string) \Illuminate\Support\Str::ulid(),
@@ -213,8 +213,8 @@ class AuthSecurityTest extends TestCase
             'password' => $this->defaultTestPassword
         ]);
 
-        $response->assertStatus(403)
-            ->assertJsonFragment(['is_banned' => true, 'reason' => 'Hack Speed Game']);
+        $response->assertStatus(200)
+            ->assertJsonFragment(['is_banned' => true, 'banned_reason' => 'Hack Speed Game']);
     }
 
     public function test_login_fails_and_locks_permanently_at_11_attempts(): void

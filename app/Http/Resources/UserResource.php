@@ -25,9 +25,10 @@ class UserResource extends JsonResource
             'login_attempts' => $this->when($isAdmin, (int) $this->login_attempts),
             'is_locked'      => $this->when($isAdmin, (bool) $this->is_locked),
             'locked_until'   => $this->when($isAdmin, $this->locked_until?->toIso8601String()),
-            'is_banned'      => $this->when($isAdmin, (bool) $this->is_banned),
-            'banned_until'   => $this->when($isAdmin, $this->banned_until?->toIso8601String()),
-            'banned_reason'  => $this->when($isAdmin, $this->banned_reason),
+            // Chính chủ cũng cần thấy để biết mình đang bị cấm xếp hạng
+            'is_banned'      => $this->when($isSelf || $isAdmin, (bool) $this->is_banned),
+            'banned_until'   => $this->when($isSelf || $isAdmin, $this->banned_until?->toIso8601String()),
+            'banned_reason'  => $this->when($isSelf || $isAdmin, $this->banned_reason),
             
             // Chỉ load kèm setting nếu controller có gọi eager load with('setting')
             'setting'        => new UserSettingResource($this->whenLoaded('setting')),

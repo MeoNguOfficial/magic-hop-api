@@ -8,7 +8,7 @@ return [
     */
     'auth' => [
         'failed'   => 'Tài khoản hoặc mật khẩu không chính xác.',
-        'banned'   => 'Tài khoản của bạn đã bị khóa khỏi hệ thống.',
+        'banned'   => 'Tài khoản của bạn đang bị cấm xếp hạng, điểm không được lưu lên bảng xếp hạng.',
         'inactive' => 'Tài khoản chưa được kích hoạt.',
         'success'  => 'Đăng nhập thành công!',
         'logout'   => 'Đăng xuất thành công, mã xác thực token đã được hủy.',

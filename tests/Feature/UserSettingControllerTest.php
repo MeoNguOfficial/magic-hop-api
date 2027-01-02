@@ -44,6 +44,75 @@ class UserSettingControllerTest extends TestCase
         ]);
     }
 
+    public function test_missing_settings_can_be_updated_and_returned()
+    {
+        $user = $this->createUser();
+        $groups = [
+            'audio' => [
+                'is_master_muted' => true,
+                'is_break_block_muted' => true,
+                'master_volume' => 0.4,
+                'break_block_volume' => 0.3,
+            ],
+            'graphics' => [
+                'performance_mode_enabled' => true,
+                'smooth_fix_enabled' => true,
+                'prefer_discrete_gpu' => false,
+                'antialiasing_mode' => 'fxaa',
+                'tile_bounce_enabled' => false,
+                'dynamic_bounce_speed_enabled' => true,
+                'block_shatter_enabled' => false,
+                'ball_glow_enabled' => false,
+                'advanced_boundaries_enabled' => false,
+                'show_hitbox_enabled' => true,
+                'fps_display_mode' => 'compact',
+                'fps_sync_mode' => 'custom',
+                'max_fps' => 120,
+                'detected_refresh_rate' => 144,
+            ],
+            'gameplay' => [
+                'pointer_lock_control_enabled' => true,
+                'easy_mode_enabled' => true,
+                'hard_mode_enabled' => true,
+                'asian_mode_enabled' => true,
+                'last_chance_enabled' => false,
+                'fake_blocks_enabled' => false,
+                'haptic_feedback_enabled' => false,
+            ],
+            'misc' => [
+                'auto_fullscreen_enabled' => true,
+                'sw_auto_update_enabled' => false,
+                'settings_font_size' => 'large',
+                'scrollbar_mode' => 'hidden',
+                'selected_background' => 'forest',
+                'selected_ball_color' => 'blue',
+                'selected_ball_pattern' => 'solid',
+                'selected_environment' => 'void',
+                'selected_pulse_style' => 'wave',
+                'selected_boundary_particle_style' => 'classic',
+            ],
+        ];
+
+        $payload = array_merge(...array_values($groups));
+        $response = $this->actingAs($user)->putJson("/api/user-settings/{$user->id}", $payload);
+
+        $response->assertOk()->assertJson(['data' => $groups]);
+        $this->assertDatabaseHas('user_settings', array_merge(['user_id' => $user->id], $payload));
+    }
+
+    public function test_new_setting_validation_rejects_invalid_values()
+    {
+        $user = $this->createUser();
+
+        $this->actingAs($user)->putJson("/api/user-settings/{$user->id}", [
+            'performance_mode_enabled' => 'invalid',
+            'max_fps' => 'invalid',
+            'antialiasing_mode' => str_repeat('a', 51),
+        ])->assertUnprocessable()->assertJsonValidationErrors([
+            'performance_mode_enabled', 'max_fps', 'antialiasing_mode',
+        ]);
+    }
+
     public function test_user_cannot_update_others_settings_idor()
     {
         $hacker = $this->createUser();

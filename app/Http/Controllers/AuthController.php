@@ -126,17 +126,7 @@ class AuthController extends Controller
             ]);
         }
 
-        // [TÍCH HỢP TỪ BẢN MỚI]: Gửi kèm đầy đủ thông tin thời gian cấm và lý do cấm về Client
-        if ($user->is_banned) {
-            // Anti brute-force & timing attack delay
-            usleep(rand(1000000, 2000000));
-            return response()->json([
-                'message'      => __('api.auth.banned'),
-                'is_banned'    => true,
-                'banned_until' => $user->banned_until ? (string) $user->banned_until : null,
-                'reason'       => $user->banned_reason ?? 'Phát hiện tài khoản dùng công cụ gian lận!'
-            ], 403);
-        }
+        // Ban chỉ cấm xếp hạng (xem UserScoreController), không chặn đăng nhập. Lock mới chặn đăng nhập.
 
         // 4. Kiểm tra và tự động mở khóa tạm thời nếu đã hết thời gian khóa
         if ($user->is_locked && $user->locked_until && Carbon::now()->greaterThanOrEqualTo($user->locked_until)) {
@@ -296,6 +286,7 @@ class AuthController extends Controller
         }
 
         $value = $request->input($identifierField);
+        $otpIdentifier = $this->passwordResetIdentifier($identifierField, $value);
 
         Log::info('--- [DEBUG FORGOT PASSWORD] ---');
         Log::info('1. Input value gửi lên: ' . $value);
@@ -326,7 +317,7 @@ class AuthController extends Controller
 
         // Lưu OTP đã hash
         DB::table('password_reset_otps')->updateOrInsert(
-            ['identifier' => $value],
+            ['identifier' => $otpIdentifier],
             [
                 'otp'        => Hash::make($otp),
                 'expires_at' => $expiresAt,
@@ -338,10 +329,10 @@ class AuthController extends Controller
         // Gửi Email OTP
         if ($identifierField === 'email') {
             try {
-                $serviceId  = env('EMAILJS_SERVICE_ID');
-                $templateId = env('EMAILJS_TEMPLATE_OTP_ID');
-                $publicKey  = env('EMAILJS_PUBLIC_KEY');
-                $privateKey = env('EMAILJS_PRIVATE_KEY');
+                $serviceId  = config('services.emailjs.service_id');
+                $templateId = config('services.emailjs.otp_template_id');
+                $publicKey  = config('services.emailjs.public_key');
+                $privateKey = config('services.emailjs.private_key');
 
                 if (empty($serviceId) || empty($templateId) || empty($publicKey) || empty($privateKey)) {
                     Log::error('4. LỖI: Thiếu cấu hình EMAILJS trong file .env');
@@ -418,9 +409,10 @@ class AuthController extends Controller
         }
 
         $value = $request->input($identifierField);
+        $otpIdentifier = $this->passwordResetIdentifier($identifierField, $value);
 
         // 1. Kiểm tra bản ghi OTP trong database
-        $resetRecord = DB::table('password_reset_otps')->where('identifier', $value)->first();
+        $resetRecord = DB::table('password_reset_otps')->where('identifier', $otpIdentifier)->first();
 
         if (!$resetRecord) {
             return response()->json([
@@ -431,7 +423,7 @@ class AuthController extends Controller
         // 2. Kiểm tra xem mã OTP đã hết hạn chưa (Ép kiểu Carbon để tránh lỗi String)
         if (Carbon::now()->greaterThan(Carbon::parse($resetRecord->expires_at))) {
             // Tùy chọn: Xóa luôn OTP hết hạn để dọn dẹp DB
-            DB::table('password_reset_otps')->where('identifier', $value)->delete();
+            DB::table('password_reset_otps')->where('identifier', $otpIdentifier)->delete();
 
             return response()->json([
                 'message' => __('api.auth.otp_expired')
@@ -457,7 +449,7 @@ class AuthController extends Controller
             ]);
 
             // 5. Xóa OTP sau khi sử dụng thành công tránh lỗ hổng bảo mật
-            DB::table('password_reset_otps')->where('identifier', $value)->delete();
+            DB::table('password_reset_otps')->where('identifier', $otpIdentifier)->delete();
 
             // 6. Gửi mail thông báo đổi mật khẩu thành công qua EmailJS
             // 6. Gửi mail thông báo đổi mật khẩu thành công qua EmailJS
@@ -488,6 +480,17 @@ class AuthController extends Controller
         return response()->json([
             'message' => __('api.auth.failed')
         ], 404);
+    }
+
+    private function passwordResetIdentifier(string $type, string $value): string
+    {
+        $key = config('app.key');
+
+        if (!is_string($key) || $key === '') {
+            throw new \RuntimeException('APP_KEY is required for password reset identifiers.');
+        }
+
+        return hash_hmac('sha256', "password-reset:{$type}:{$value}", $key);
     }
 
     /**

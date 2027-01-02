@@ -3,9 +3,16 @@
 namespace App\Http\Controllers;
 
 use App\Models\UserScore;
+use App\Models\Beatmap;
+use App\Models\ScoreFactor;
+use App\Models\User;
 use App\Http\Resources\UserScoreResource;
+use Brick\Math\BigDecimal;
+use Brick\Math\RoundingMode;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Validator;
+use Illuminate\Validation\ValidationException;
 
 class UserScoreController extends Controller
 {
@@ -15,8 +22,14 @@ class UserScoreController extends Controller
      */
     public function index(Request $request)
     {
+        $validator = Validator::make($request->query(), ['game_mode' => 'sometimes|in:hopper,shooter,piano']);
+        if ($validator->fails()) {
+            return response()->json(['errors' => $validator->errors()], 422);
+        }
+
         // Nạp sẵn quan hệ user và beatmap để tránh lỗi N+1 Query
-        $query = UserScore::with(['user', 'beatmap'])->orderBy('id', 'desc');
+        $query = UserScore::forGameMode($request->query('game_mode', 'hopper'))
+            ->newQuery()->with(['user', 'beatmap'])->orderBy('id', 'desc');
         $perPage = min((int) $request->query('limit', 15), 1000); // Số lượng bản ghi mỗi trang
 
         // Lọc theo beatmap_id nếu có truyền lên
@@ -59,22 +72,30 @@ class UserScoreController extends Controller
     /**
      * Lưu hoặc cập nhật điểm số (Chỉ lưu nếu đạt kỷ lục mới - New Personal Best)
      */
-    /**
-     * Lưu hoặc cập nhật điểm số (Chỉ lưu nếu đạt kỷ lục mới - New Personal Best)
-     */
     public function store(Request $request)
     {
+        $user = $request->user();
+        if ($user->isRankingBanned()) {
+            return response()->json([
+                'message'      => __('api.auth.banned'),
+                'is_banned'    => true,
+                'banned_until' => $user->banned_until?->toIso8601String(),
+                'reason'       => $user->banned_reason,
+            ], 403);
+        }
+
         // 1. Validate dữ liệu đầu vào gửi lên từ Game Client
         $validator = Validator::make($request->all(), [
             'beatmap_id'            => 'required|exists:beatmaps,id',
-            'score'                 => 'nullable|integer|min:0',
-            'easy_mode_score'       => 'nullable|integer|min:0',
-            'hard_mode_score'       => 'nullable|integer|min:0',
-            'asian_mode_score'      => 'nullable|integer|min:0',
-            'is_easy_mode_passed'   => 'nullable|boolean',
+            'score'                 => 'nullable|integer|between:0,2147483647',
+            'game_mode'             => 'sometimes|in:hopper,shooter,piano',
+            'easy_mode_score'       => 'prohibited',
+            'hard_mode_score'       => 'prohibited',
+            'asian_mode_score'      => 'prohibited',
+            'is_easy_mode_passed'   => 'prohibited',
             'is_normal_mode_passed' => 'nullable|boolean',
-            'is_hard_mode_passed'   => 'nullable|boolean',
-            'is_asian_mode_passed'  => 'nullable|boolean',
+            'is_hard_mode_passed'   => 'prohibited',
+            'is_asian_mode_passed'  => 'prohibited',
             'beat'                  => 'nullable|array',
             'beats'                 => 'nullable|array',
             'round_endless'         => 'nullable|integer|min:1',
@@ -86,7 +107,14 @@ class UserScoreController extends Controller
             'is_hard_mode'          => 'nullable|boolean',
             'is_rage_mode'          => 'nullable|boolean',
             'is_asian_mode'         => 'nullable|boolean',
-            'mode'                  => 'nullable|string',
+            'mode'                  => 'nullable|string|in:easy,normal,hard,rage,asian',
+            'is_relax_mode'         => 'sometimes|boolean',
+            'is_bot_assist'         => 'sometimes|boolean',
+            'is_invert_controls'    => 'sometimes|boolean',
+            'is_last_chance'        => 'sometimes|boolean',
+            'is_no_fail'            => 'sometimes|boolean',
+            'is_endless'            => 'sometimes|boolean',
+            'custom_speed'          => 'sometimes|numeric|decimal:0,2|between:1,3',
         ], [
             'beatmap_id.required'            => __('api.validation.beatmap_id_required'),
             'beatmap_id.exists'              => __('api.validation.beatmap_id_exists'),
@@ -98,7 +126,6 @@ class UserScoreController extends Controller
             'round.integer'                  => __('api.validation.round_endless_integer'),
             'round_count.integer'            => __('api.validation.round_endless_integer'),
             'endless_count.integer'          => __('api.validation.round_endless_integer'),
-            'hard_mode_score.integer'        => __('api.validation.hard_mode_score_integer'),
             'is_normal_mode_passed.boolean'  => __('api.validation.is_normal_mode_passed_boolean'),
         ]);
 
@@ -107,7 +134,7 @@ class UserScoreController extends Controller
         }
 
         // Bắt buộc phải truyền ít nhất 1 trong các chỉ số điểm hoặc mảng beat
-        if (!$request->has('score') && !$request->has('easy_mode_score') && !$request->has('hard_mode_score') && !$request->has('asian_mode_score') && !$request->has('beat') && !$request->has('beats')) {
+        if ($request->input('score') === null && $request->input('beat') === null && $request->input('beats') === null) {
             return response()->json([
                 'errors' => [
                     'score' => [__('api.validation.score_required')]
@@ -117,28 +144,42 @@ class UserScoreController extends Controller
 
         $userId = $request->user()->id;
         $beatmapId = $request->beatmap_id;
+        $gameMode = $request->input('game_mode', 'hopper');
+        $scoreModel = UserScore::forGameMode($gameMode);
+        $beatmap = Beatmap::findOrFail($beatmapId);
+        if ($gameMode !== 'hopper' && $beatmap->beatsForMode($gameMode) === null) {
+            throw ValidationException::withMessages(['game_mode' => 'Beatmap không hỗ trợ chế độ này.']);
+        }
 
-        // X định Mode hiện tại
-        $isEasyMode = $request->boolean('is_easy_mode') || $request->input('mode') === 'easy';
-        $isHardMode = $request->boolean('is_hard_mode') || $request->boolean('is_rage_mode') || $request->input('mode') === 'hard' || $request->input('mode') === 'rage';
-        $isAsianMode = $request->boolean('is_asian_mode') || $request->input('mode') === 'asian';
-        $isNormalMode = !$isEasyMode && !$isHardMode && !$isAsianMode;
+        $inputScore = $request->input('score') !== null ? (int) $request->score : null;
+        $isNormalPassed = $request->boolean('is_normal_mode_passed') && !$request->boolean('is_no_fail');
+        if ($gameMode === 'hopper' && $request->boolean('is_no_fail')) {
+            throw ValidationException::withMessages(['is_no_fail' => 'No Fail chỉ hỗ trợ Shooter và Piano.']);
+        }
+        $isEndless = $request->boolean('is_endless')
+            || $request->filled('round_endless')
+            || $request->filled('endless_round')
+            || $request->filled('round')
+            || $request->filled('round_count')
+            || $request->filled('endless_count');
+        if ($isEndless && (float) $request->input('custom_speed', 1) > 1) {
+            throw ValidationException::withMessages(['custom_speed' => 'Endless Mode không dùng hệ số tốc độ tùy chỉnh.']);
+        }
 
-        // Đọc giá trị điểm số từng mode
-        $inputEasyScore = $request->has('easy_mode_score') ? (int) $request->easy_mode_score : ($isEasyMode && $request->has('score') ? (int) $request->score : null);
-        $inputHardScore = $request->has('hard_mode_score') ? (int) $request->hard_mode_score : ($isHardMode && $request->has('score') ? (int) $request->score : null);
-        $inputAsianScore = $request->has('asian_mode_score') ? (int) $request->asian_mode_score : ($isAsianMode && $request->has('score') ? (int) $request->score : null);
-        $inputNormalScore = $request->has('score') ? (int) $request->score : null;
-
-        $isEasyPassed = (bool) ($request->is_easy_mode_passed ?? false);
-        $isNormalPassed = (bool) ($request->is_normal_mode_passed ?? false);
-        $isHardPassed = (bool) ($request->is_hard_mode_passed ?? false);
-        $isAsianPassed = (bool) ($request->is_asian_mode_passed ?? false);
-
-        // 2. Tìm điểm số kỷ lục hiện tại của User trên Beatmap này (nếu có)
-        $existingScore = UserScore::where('user_id', $userId)
-            ->where('beatmap_id', $beatmapId)
-            ->first();
+        $difficulties = [];
+        foreach (['is_easy_mode' => 'easy', 'is_hard_mode' => 'hard', 'is_rage_mode' => 'hard', 'is_asian_mode' => 'asian'] as $field => $difficulty) {
+            if ($request->boolean($field)) {
+                $difficulties[] = $difficulty;
+            }
+        }
+        if ($request->filled('mode')) {
+            $difficulties[] = $request->input('mode') === 'rage' ? 'hard' : $request->input('mode');
+        }
+        $difficulties = array_unique($difficulties);
+        if (count($difficulties) > 1) {
+            throw ValidationException::withMessages(['mode' => 'Chỉ được chọn một độ khó.']);
+        }
+        $difficulty = reset($difficulties) ?: 'normal';
 
         // 3. Cơ chế xác minh điểm số (Score Verification) & Tính toán điểm số mới
         $beatInput = $request->input('beat') ?? $request->input('beats');
@@ -159,109 +200,112 @@ class UserScoreController extends Controller
             // Giới hạn điểm số tối đa cho phép
             $maxAllowedScore = $theoreticalMaxScore;
 
-            // Lấy điểm submitted của mode tương ứng để kiểm tra
-            $submittedCheckScore = null;
-            if ($isEasyMode && $inputEasyScore !== null) $submittedCheckScore = $inputEasyScore;
-            elseif ($isHardMode && $inputHardScore !== null) $submittedCheckScore = $inputHardScore;
-            elseif ($isAsianMode && $inputAsianScore !== null) $submittedCheckScore = $inputAsianScore;
-            elseif ($inputNormalScore !== null) $submittedCheckScore = $inputNormalScore;
-
-            if ($submittedCheckScore !== null && $submittedCheckScore > $maxAllowedScore) {
+            if ($inputScore !== null && $inputScore > $maxAllowedScore) {
                 return response()->json([
                     'message' => __('api.score.verification_failed') ?? 'Xác minh điểm số thất bại.',
                     'errors'  => [
                         'score' => [
                             __('api.validation.score_exceeds_max', [
-                                'received'  => $submittedCheckScore,
+                                'received'  => $inputScore,
                                 'max_score' => $maxAllowedScore
-                            ]) ?? "Điểm số gửi lên ({$submittedCheckScore}) vượt quá giới hạn tối đa cho phép từ mảng beat ({$maxAllowedScore})."
+                            ]) ?? "Điểm số gửi lên ({$inputScore}) vượt quá giới hạn tối đa cho phép từ mảng beat ({$maxAllowedScore})."
                         ]
                     ]
                 ], 422);
             }
 
             // Nếu client chỉ gửi mảng beat mà không truyền score -> Tự động dùng điểm tính từ mảng beat
-            if ($isEasyMode && $inputEasyScore === null) $inputEasyScore = $theoreticalMaxScore;
-            elseif ($isHardMode && $inputHardScore === null) $inputHardScore = $theoreticalMaxScore;
-            elseif ($isAsianMode && $inputAsianScore === null) $inputAsianScore = $theoreticalMaxScore;
-            elseif ($isNormalMode && $inputNormalScore === null) $inputNormalScore = $theoreticalMaxScore;
+            if ($inputScore === null) $inputScore = $theoreticalMaxScore;
         }
 
-        // 4. Kiểm tra điểm số gửi lên so với High Record hiện tại
-        if ($existingScore) {
-            $updatedData = [];
-
-            // Easy Mode
-            if ($inputEasyScore !== null && $inputEasyScore > $existingScore->easy_mode_score) {
-                $updatedData['easy_mode_score'] = $inputEasyScore;
+        $factorKeys = [
+            "game_mode:{$gameMode}",
+            "difficulty:{$difficulty}",
+        ];
+        foreach ([
+            'is_relax_mode' => 'relax:relax_mode',
+            'is_bot_assist' => 'modifier:bot_assist',
+            'is_invert_controls' => 'modifier:invert_controls',
+            'is_last_chance' => 'modifier:last_chance',
+            'is_no_fail' => 'modifier:no_fail',
+        ] as $field => $factorKey) {
+            if ($request->boolean($field)) {
+                $factorKeys[] = $factorKey;
             }
-            if ($isEasyPassed && !$existingScore->is_easy_mode_passed) {
-                $updatedData['is_easy_mode_passed'] = true;
+        }
+        $factors = ScoreFactor::all()->keyBy(fn ($factor) => "{$factor->category}:{$factor->key}");
+        $multiplier = BigDecimal::of(1);
+        $ranked = true;
+        foreach ($factorKeys as $key) {
+            $factor = $factors->get($key);
+            if (!$factor) {
+                throw new \LogicException("Missing score factor: {$key}");
             }
-
-            // Normal Mode (chỉ cập nhật nếu đợt submit này thuộc Normal mode hoặc có score cao hơn)
-            if ($inputNormalScore !== null && $isNormalMode && $inputNormalScore > $existingScore->score) {
-                $updatedData['score'] = $inputNormalScore;
-            }
-            if ($isNormalPassed && !$existingScore->is_normal_mode_passed) {
-                $updatedData['is_normal_mode_passed'] = true;
-            }
-
-            // Hard Mode
-            if ($inputHardScore !== null && $inputHardScore > $existingScore->hard_mode_score) {
-                $updatedData['hard_mode_score'] = $inputHardScore;
-            }
-            if ($isHardPassed && !$existingScore->is_hard_mode_passed) {
-                $updatedData['is_hard_mode_passed'] = true;
-            }
-
-            // Asian Mode
-            if ($inputAsianScore !== null && $inputAsianScore > $existingScore->asian_mode_score) {
-                $updatedData['asian_mode_score'] = $inputAsianScore;
-            }
-            if ($isAsianPassed && !$existingScore->is_asian_mode_passed) {
-                $updatedData['is_asian_mode_passed'] = true;
-            }
-
-            // Nếu không có bất kỳ chỉ số nào thay đổi -> Trả về kết quả hiện tại
-            if (empty($updatedData)) {
-                $existingScore->load(['user', 'beatmap']);
-                return (new UserScoreResource($existingScore))
-                    ->additional(['message' => __('api.score.not_beaten') ?? 'Điểm số này chưa vượt qua kỷ lục hiện tại của bạn.'])
-                    ->response()
-                    ->setStatusCode(200);
-            }
-
-            $existingScore->update($updatedData);
-            $scoreRecord = $existingScore;
-            $message = __('api.score.new_record') ?? 'Chúc mừng! Bạn đã phá kỷ lục cá nhân mới.';
-            $statusCode = 200;
-        } else {
-            // Nếu chưa từng chơi bài này -> Tạo mới bản ghi điểm số với 4 luồng độc lập
-            $scoreRecord = UserScore::create([
-                'user_id'               => $userId,
-                'beatmap_id'            => $beatmapId,
-                'easy_mode_score'       => $inputEasyScore ?? 0,
-                'is_easy_mode_passed'   => $isEasyPassed,
-                'score'                 => $isNormalMode ? ($inputNormalScore ?? 0) : 0,
-                'is_normal_mode_passed' => $isNormalPassed,
-                'hard_mode_score'       => $inputHardScore ?? 0,
-                'is_hard_mode_passed'   => $isHardPassed,
-                'asian_mode_score'      => $inputAsianScore ?? 0,
-                'is_asian_mode_passed'  => $isAsianPassed,
-            ]);
-
-            $message = __('api.score.saved') ?? 'Đã lưu điểm số thành công.';
-            $statusCode = 201;
+            $ranked = $ranked && $factor->save_to_leaderboard;
+            $multiplier = $multiplier->multipliedBy($factor->multiplier);
+        }
+        if (!$ranked) {
+            return response()->json(['data' => [
+                'game_mode' => $gameMode,
+                'ranked' => false,
+                'score' => 0,
+            ]]);
         }
 
-        // Nạp kèm thông tin quan hệ để Resource biên dịch dữ liệu chính xác
-        $scoreRecord->load(['user', 'beatmap']);
+        $speed = BigDecimal::of((string) $request->input('custom_speed', '1'));
+        $speedMultiplier = $speed->minus(1)->dividedBy(2, 3)->plus(1);
+        $finalScore = BigDecimal::of($inputScore)->multipliedBy($multiplier)
+            ->multipliedBy($speedMultiplier)->plus(500)->toScale(0, RoundingMode::HalfUp);
+        if ($finalScore->isGreaterThan('9999999999')) {
+            throw ValidationException::withMessages(['score' => 'Điểm sau khi nhân hệ số vượt giới hạn lưu trữ.']);
+        }
 
-        return (new UserScoreResource($scoreRecord))
-            ->additional(['message' => $message])
-            ->response()
-            ->setStatusCode($statusCode);
+        return DB::transaction(function () use ($userId, $beatmapId, $scoreModel, $finalScore, $isNormalPassed) {
+            User::whereKey($userId)->lockForUpdate()->firstOrFail();
+            $existingScore = $scoreModel->newQuery()->where('user_id', $userId)
+                ->where('beatmap_id', $beatmapId)->first();
+
+            if ($existingScore) {
+                $updatedData = [];
+
+                if ($finalScore->isGreaterThan($existingScore->score)) {
+                    $updatedData['score'] = (string) $finalScore;
+                }
+                if ($isNormalPassed && !$existingScore->is_normal_mode_passed) {
+                    $updatedData['is_normal_mode_passed'] = true;
+                }
+
+                if (empty($updatedData)) {
+                    $existingScore->load(['user', 'beatmap']);
+                    return (new UserScoreResource($existingScore))
+                        ->additional(['message' => __('api.score.not_beaten') ?? 'Điểm số này chưa vượt qua kỷ lục hiện tại của bạn.'])
+                        ->response()
+                        ->setStatusCode(200);
+                }
+
+                $existingScore->update($updatedData);
+                $scoreRecord = $existingScore;
+                $message = __('api.score.new_record') ?? 'Chúc mừng! Bạn đã phá kỷ lục cá nhân mới.';
+                $statusCode = 200;
+            } else {
+                $scoreRecord = $scoreModel->newQuery()->create([
+                    'user_id'               => $userId,
+                    'beatmap_id'            => $beatmapId,
+                    'score'                 => (string) $finalScore,
+                    'is_normal_mode_passed' => $isNormalPassed,
+                ]);
+
+                $message = __('api.score.saved') ?? 'Đã lưu điểm số thành công.';
+                $statusCode = 201;
+            }
+
+            $scoreRecord->load(['user', 'beatmap']);
+
+            return (new UserScoreResource($scoreRecord))
+                ->additional(['message' => $message])
+                ->response()
+                ->setStatusCode($statusCode);
+        });
     }
 
     /**
@@ -269,24 +313,20 @@ class UserScoreController extends Controller
      */
     public function leaderboard(Request $request, $beatmapId)
     {
-        $query = UserScore::where('beatmap_id', $beatmapId)
-            ->with(['user', 'beatmap']);
-
-        $mode = strtolower((string) $request->query('mode', 'normal'));
-
-        if ($mode === 'easy') {
-            $query->where('easy_mode_score', '>', 0)
-                  ->orderByDesc('easy_mode_score');
-        } elseif ($mode === 'hard' || $mode === 'rage') {
-            $query->where('hard_mode_score', '>', 0)
-                  ->orderByDesc('hard_mode_score');
-        } elseif ($mode === 'asian') {
-            $query->where('asian_mode_score', '>', 0)
-                  ->orderByDesc('asian_mode_score');
-        } else {
-            $query->where('score', '>', 0)
-                  ->orderByDesc('score');
+        $validator = Validator::make($request->query(), [
+            'mode' => 'sometimes|in:normal',
+            'game_mode' => 'sometimes|in:hopper,shooter,piano',
+        ]);
+        if ($validator->fails()) {
+            return response()->json(['errors' => $validator->errors()], 422);
         }
+
+        $query = UserScore::forGameMode($request->query('game_mode', 'hopper'))
+            ->newQuery()->where('beatmap_id', $beatmapId)
+            ->with(['user', 'beatmap'])->where('score', '>', 0)
+            ->whereDoesntHave('user', fn ($user) => $user->where('is_banned', true)
+                ->where(fn ($ban) => $ban->whereNull('banned_until')->orWhere('banned_until', '>', now())))
+            ->orderByDesc('score');
 
         $scores = $query->orderBy('updated_at')     // Mốc thời gian kỷ lục mới
             ->limit(10)
@@ -306,7 +346,11 @@ class UserScoreController extends Controller
             ], 403);
         }
 
-        $score = UserScore::find($id);
+        $validator = Validator::make($request->query(), ['game_mode' => 'sometimes|in:hopper,shooter,piano']);
+        if ($validator->fails()) {
+            return response()->json(['errors' => $validator->errors()], 422);
+        }
+        $score = UserScore::forGameMode($request->query('game_mode', 'hopper'))->newQuery()->find($id);
 
         if (!$score) {
             return response()->json([

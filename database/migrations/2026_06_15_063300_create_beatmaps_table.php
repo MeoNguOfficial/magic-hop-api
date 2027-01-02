@@ -29,9 +29,14 @@ return new class extends Migration
             $table->date('day_hide')->nullable();
             $table->boolean('is_available')->default(true);
 
-            // Trường lưu mảng các nốt nhạc / nhịp nhảy
+            // Trường lưu mảng các nốt nhạc / nhịp nhảy cho các chế độ chơi khác nhau
             $table->json('beats');
+            $table->boolean('is_beatmap_can_use_with_piano')->default(true);
+            $table->json('beats_for_piano')->nullable();
+            $table->boolean('is_beatmap_can_use_with_shooter')->default(true);
+            $table->json('beats_for_shooter')->nullable();
 
+            // timestamps để lưu thời gian tạo và cập nhật bản ghi
             $table->timestamps();
         });
     }
